@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Skydive · 小车视觉导航</title>
+  <link rel="icon" href="src/logo.svg">
+  <link rel="stylesheet" href="src/style.css">
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="vendor/RoundedBoxGeometry.js"></script>
+  <script defer src="src/navigation.js"></script>
+  <script defer src="src/scene.js"></script>
+  <script defer src="src/app.js"></script>
+</head>
+<body>
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M3.6 10a8.6 8.6 0 1 1 1.9 8M3.5 4v6h6"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3"/><path d="M9 9a3 3 0 1 1 4.4 2.7c-1.1.6-1.4 1-1.4 2M12 17h.01"/></symbol>
+    <symbol id="focus" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4m0 6v4q0 2-2 2h-4m-6 0H5q-2 0-2-2v-4"/><circle cx="12" cy="12" r="3.4"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 5.3-3.6q.7-.3.7.6v10q0 .9-.7.6L16 14"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M3.5 9V3.5H9m6 0h5.5V9m0 6v5.5H15m-6 0H3.5V15"/></symbol>
+    <symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4m0 0c6.7-4.4 8.3 4.2 16 0v10c-7.7 4.2-9.3-4.4-16 0"/></symbol>
+    <symbol id="dpad" viewBox="0 0 24 24"><path d="M8 5h8c3.7 0 4.6 3.6 5.4 8.7 1.1 7-2.6 6.9-5.8 2.3H8.4c-3.2 4.6-6.9 4.7-5.8-2.3C3.4 8.6 4.3 5 8 5Z"/><path d="M6.2 10.4h4m-2-2v4M15.5 11.2h.1m2-2h.1"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.2 12 2.6 2.6 5.2-5.3"/></symbol>
+    <symbol id="up" viewBox="0 0 24 24"><path d="M12 21V3m-7 7 7-7 7 7"/></symbol>
+    <symbol id="turn" viewBox="0 0 24 24"><path d="M20 20v-4.5A7.5 7.5 0 0 0 12.5 8H4m5-5L4 8l5 5"/></symbol>
+    <symbol id="slight" viewBox="0 0 24 24"><path d="M18 21v-2c0-6-3-10-12-15m8.5-.2L6 4l.3 8.5"/></symbol>
+    <symbol id="square" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="m6 4 13 8-13 8z"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  </svg>
+
+  <header class="top">
+    <div class="bound bar">
+      <div class="brand"><img src="src/logo.svg" alt="" width="40" height="40"><b>Skydive</b><span>视觉导航</span><small>本地仿真</small></div>
+      <nav aria-label="仿真设置">
+        <button class="tool manage" id="guide"><svg><use href="#help"/></svg>操作指南</button>
+        <button class="tool manage" id="restart"><svg><use href="#reset"/></svg>重新开始</button>
+        <button class="tool outlined" id="focusMode"><svg><use href="#focus"/></svg><span>专注模式</span></button>
+      </nav>
+    </div>
+  </header>
+  <main class="bound deck">
+    <section class="view card" aria-label="前置相机与动作反馈">
+      <div id="feed">
+        <canvas id="rgb" width="1280" height="800" aria-label="小车第一人称 RGB 画面"></canvas>
+        <div class="over"><span class="pill"><svg><use href="#camera"/></svg>前置相机 <em>RGB</em></span>
+          <button class="zoom" id="enlarge" title="放大画面" aria-label="放大画面"><svg><use href="#expand"/></svg></button>
+        </div>
+        <div id="error" hidden>相机初始化失败。请使用启用 WebGL 的浏览器重新打开。</div>
+      </div>
+      <div class="result" role="status" aria-live="polite">
+        <strong id="state" data-kind="idle">就绪</strong><span id="feedback">等待操作</span>
+        <span class="budget"><span>动作</span><b id="count">0</b> / 80</span>
+      </div>
+    </section>
+    <section class="card panel" aria-label="小车控制面板">
+      <div class="mission">
+        <div class="group-head">
+          <h2><svg><use href="#flag"/></svg>导航任务</h2>
+          <button class="link manage" id="switch"><span>切换任务</span><svg><use href="#chevron"/></svg></button>
+        </div>
+        <h1 id="goal">找到红球，靠近后停下。</h1>
+      </div>
+      <div class="group-head movement"><h2><svg><use href="#dpad"/></svg>底盘控制</h2><span>单击执行一步</span></div>
+      <div class="controls" aria-label="单步控制">
+        <button data-action="F10"><svg><use href="#up"/></svg><span>前进 10 cm</span></button>
+        <button data-action="F25"><svg><use href="#up"/></svg><span>前进 25 cm</span></button>
+        <button data-action="F50"><svg><use href="#up"/></svg><span>前进 50 cm</span></button>
+        <button data-action="L15"><svg><use href="#slight"/></svg><span>左转 15°</span></button>
+        <button id="halt"><svg><use href="#square"/></svg><span>停止 <kbd>Esc</kbd></span></button>
+        <button data-action="R15"><svg class="mirror"><use href="#slight"/></svg><span>右转 15°</span></button>
+        <button data-action="L45"><svg><use href="#turn"/></svg><span>左转 45°</span></button>
+        <button data-action="B10"><svg class="flip"><use href="#up"/></svg><span>后退 10 cm</span></button>
+        <button data-action="R45"><svg class="mirror"><use href="#turn"/></svg><span>右转 45°</span></button>
+      </div>
+      <button class="primary" id="submit"><svg><use href="#check"/></svg><span>确认到达</span></button>
+      <p class="note" id="note">确认后结束本轮，查看导航结果</p>
+    </section>
+  </main>
+  <dialog id="helpDialog" aria-labelledby="helpTitle">
+    <div class="heading"><h2 id="helpTitle">操作指南</h2><button data-close aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+    <div class="prose">
+      <h3>只看前置画面</h3>
+      <p>这是离线模拟的差速小车。小车从自己的视角前进、后退或原地转向。看不到目标时可以先转向搜索。</p>
+      <h3>一次执行一个动作</h3>
+      <p>按钮标出了每一步的距离或角度。请等画面更新并显示就绪再继续。遇到障碍时，整步会被拒绝。每轮最多尝试 80 个移动动作。</p>
+      <h3>停止与到达</h3>
+      <p>点停止或按 Esc 可中断并保留当前位置，恢复后可以继续。确认到达会立即结束本轮。车身与目标的间距需在 65 cm 内，朝向偏差不超过 24°，中间无遮挡。</p>
+      <h3>交给 Skydive</h3>
+      <p>先选好任务，再打开专注模式。它会隐藏重置、任务切换、计数和受阻原因。结束后退出专注模式即可复盘。网页不会自动启动 Skydive，也不会连接真实机器人。</p>
+    </div>
+  </dialog>
+  <dialog id="choose" aria-labelledby="chooseTitle">
+    <div class="heading"><h2 id="chooseTitle">选择导航任务</h2><button data-close aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+    <div id="choices"></div>
+    <p class="fine">切换任务将开始新一轮，清空本轮记录。</p>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <div class="heading"><h2 id="confirmTitle">重新开始本轮？</h2></div>
+    <p class="fine">小车将回到起点，本轮记录会被清空。</p>
+    <div class="dialog-actions"><button class="outlined" data-close>取消</button><button class="primary" id="again">重新开始</button></div>
+  </dialog>
+  <dialog id="viewer" aria-label="相机画面"></dialog>
+  <dialog id="review" aria-labelledby="reviewTitle">
+    <div class="heading"><h2 id="reviewTitle">本轮复盘</h2><button data-close aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+    <div class="review-frame">
+      <div><canvas id="map" width="560" height="530" aria-label="俯视轨迹，蓝色为行程，圆环为起点，三角为终点，橙色为目标"></canvas>
+        <div class="legend">○ 起点　▲ 终点　<span>● 目标</span></div>
+      </div>
+      <div class="stats"><h3 id="verdict"></h3><p id="reason"></p><dl id="summary"></dl></div>
+    </div>
+    <details><summary>本轮动作记录</summary><ol id="records"></ol></details>
+    <div class="dialog-actions">
+      <button class="outlined" id="export"><svg><use href="#save"/></svg>导出 JSON</button>
+      <button class="primary" id="retry"><svg><use href="#reset"/></svg>再试一次</button>
+    </div>
+  </dialog>
+  <noscript>需启用 JavaScript 才能运行本地仿真。</noscript>
+</body>
+</html>
